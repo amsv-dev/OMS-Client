@@ -18,7 +18,10 @@
     mssql_host: "{{ db_host | default('localhost', true) }}"
     mssql_port: "{{ db_port | default('', true) }}"
     mssql_server: "{{ mssql_host }}{{ (',' ~ (mssql_port | string)) if (mssql_port | string | length > 0) else '' }}"
-    mssql_auth: "{{ ('-U ' ~ mssql_user) if (mssql_user | string | length > 0) else '-E' }}"
+    # -C (trust server certificate): o sqlcmd moderno (ODBC 18 / go-sqlcmd) encripta por omissao;
+    # contra instancias com certificado self-signed sem isto a ligacao falha. So relaxa a validacao
+    # do certificado, nao a autenticacao.
+    mssql_auth: "{{ (('-U ' ~ mssql_user) if (mssql_user | string | length > 0) else '-E') ~ ' -C' }}"
   environment:
     SQLCMDPASSWORD: "{{ lookup('env', 'OMS_DB_PASS') }}"
   tasks:
