@@ -1,0 +1,59 @@
+---
+# Diagnóstico (enriquecimento, READ-ONLY): recolhe o estado operacional de uma instância Oracle
+# para anexar a um alerta (tablespace alta, sessões bloqueadoras). Só SELECT em vistas dinâmicas;
+# NÃO altera nada (changed_when: false em todas as tarefas). É o lado-agente da Opção A da B1 —
+# a Central dispara isto no OracleTablespaceHigh/OracleBlockingSessions e anexa a saída ao alerta.
+- name: Oracle diagnose (read-only enrichment)
+  hosts: all
+  gather_facts: false
+  become: true
+  become_user: oracle
+  tasks:
+    - name: Tablespaces mais cheias (top 5)
+      ansible.builtin.shell: |
+        sqlplus -s / as sysdba <<'SQL'
+        SET PAGESIZE 0 FEEDBACK OFF HEADING OFF VERIFY OFF
+        SELECT tablespace_name || ' ' || ROUND(used_percent, 1) || '%'
+        FROM dba_tablespace_usage_metrics
+        ORDER BY used_percent DESC FETCH FIRST 5 ROWS ONLY;
+        EXIT
+        SQL
+      register: tbs
+      changed_when: false
+      failed_when: false
+
+    - name: Sessões bloqueadoras (top 10)
+      ansible.builtin.shell: |
+        sqlplus -s / as sysdba <<'SQL'
+        SET PAGESIZE 0 FEEDBACK OFF HEADING OFF VERIFY OFF
+        SELECT 'SID ' || s.sid || ' (' || s.username || ') bloqueada por ' || s.blocking_session
+               || ' ha ' || s.seconds_in_wait || 's, evento: ' || s.event
+        FROM v$session s
+        WHERE s.blocking_session IS NOT NULL AND ROWNUM <= 10;
+        EXIT
+        SQL
+      register: blockers
+      changed_when: false
+      failed_when: false
+
+    - name: Operações longas em curso (top 5)
+      ansible.builtin.shell: |
+        sqlplus -s / as sysdba <<'SQL'
+        SET PAGESIZE 0 FEEDBACK OFF HEADING OFF VERIFY OFF
+        SELECT opname || ': ' || ROUND(sofar / NULLIF(totalwork, 0) * 100) || '% ('
+               || ROUND(time_remaining / 60, 1) || 'min rest.)'
+        FROM v$session_longops
+        WHERE sofar < totalwork AND ROWNUM <= 5;
+        EXIT
+        SQL
+      register: longops
+      changed_when: false
+      failed_when: false
+
+    - name: Relatório consolidado (para anexar ao alerta)
+      ansible.builtin.debug:
+        msg:
+          - "== Oracle diagnose =="
+          - "Tablespaces: {{ tbs.stdout_lines | default([]) | select | list }}"
+          - "Bloqueios: {{ blockers.stdout_lines | default([]) | select | list | default(['nenhum'], true) }}"
+          - "Operacoes longas: {{ longops.stdout_lines | default([]) | select | list | default(['nenhuma'], true) }}"

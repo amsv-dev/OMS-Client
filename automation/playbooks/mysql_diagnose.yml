@@ -1,0 +1,51 @@
+---
+# Diagnóstico (enriquecimento, READ-ONLY): estado de uma instância MySQL para anexar a um alerta
+# (ligações no limite, sessões demoradas). Só SELECT/SHOW; NÃO altera nada (changed_when:false).
+# B2 — a Central dispara no MysqlConnectionsHigh e anexa a saída ao alerta.
+#
+# AUTENTICAÇÃO (afinada — segue a convenção do cofre, sem segredos na linha de comando):
+#   - COFRE: a Central/agente passa `db_user` em extra-vars (charset seguro) e injecta a password no
+#     AMBIENTE do processo como OMS_DB_PASS. O cliente mysql lê-a de MYSQL_PWD (env) → a password NUNCA
+#     aparece em extra-vars, na linha de comando (ps) nem nos logs (no_log). `db_host`/`db_port`
+#     opcionais.
+#   - FALLBACK: sem `db_user`/OMS_DB_USER cai para socket local / ~/.my.cnf (comportamento anterior).
+- name: MySQL diagnose (read-only enrichment)
+  hosts: all
+  gather_facts: false
+  vars:
+    mysql_user: "{{ db_user | default(lookup('env', 'OMS_DB_USER'), true) }}"
+    mysql_host: "{{ db_host | default('', true) }}"
+    mysql_port: "{{ db_port | default('', true) }}"
+    mysql_auth: >-
+      {{ (('-u ' ~ mysql_user) if (mysql_user | string | length > 0) else '')
+         ~ ((' -h ' ~ mysql_host) if (mysql_host | string | length > 0) else '')
+         ~ ((' -P ' ~ (mysql_port | string)) if (mysql_port | string | length > 0) else '') }}
+  environment:
+    MYSQL_PWD: "{{ lookup('env', 'OMS_DB_PASS') }}"
+  tasks:
+    - name: Ligações (usadas vs máximo)
+      ansible.builtin.shell: >
+        mysql {{ mysql_auth }} -N -B -e "SELECT CONCAT('Ligacoes usadas: ', VARIABLE_VALUE)
+        FROM performance_schema.global_status WHERE VARIABLE_NAME='Threads_connected'
+        UNION ALL SELECT CONCAT('Max: ', @@max_connections);"
+      register: conns
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Sessões mais demoradas (top 10, sem Sleep)
+      ansible.builtin.shell: >
+        mysql {{ mysql_auth }} -N -B -e "SELECT CONCAT(ID,' ',USER,'@',SUBSTRING_INDEX(HOST,':',1),' ',
+        COMMAND,' ',TIME,'s: ',LEFT(COALESCE(INFO,''),60))
+        FROM information_schema.processlist WHERE COMMAND<>'Sleep' ORDER BY TIME DESC LIMIT 10;"
+      register: procs
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Relatório consolidado (para anexar ao alerta)
+      ansible.builtin.debug:
+        msg:
+          - "== MySQL diagnose =="
+          - "Ligacoes: {{ conns.stdout_lines | default([]) | select | list }}"
+          - "Sessoes: {{ procs.stdout_lines | default([]) | select | list }}"

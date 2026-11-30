@@ -1,0 +1,64 @@
+---
+# Diagnóstico (enriquecimento, READ-ONLY): estado operacional de uma instância SQL Server para anexar
+# a um alerta (sessões bloqueadoras, log cheio, page life expectancy). Só SELECT em DMVs; NÃO altera
+# nada (changed_when:false). B2 — a Central dispara nos SqlServer* e anexa a saída ao alerta.
+#
+# AUTENTICAÇÃO (afinada — segue a convenção do cofre, sem segredos na linha de comando):
+#   - COFRE: a Central/agente passa `db_user` em extra-vars (charset seguro) e injecta a password no
+#     AMBIENTE do processo como OMS_DB_PASS. O sqlcmd lê-a de SQLCMDPASSWORD (env) → a password NUNCA
+#     aparece em extra-vars, na linha de comando (ps) nem nos logs (no_log). `db_host`/`db_port`
+#     opcionais (default: instância local).
+#   - FALLBACK: sem `db_user`/OMS_DB_USER cai para autenticação integrada (`-E`), como os playbooks de
+#     remediação SQL Server irmãos (host de confiança sob become). É o comportamento anterior.
+- name: SQL Server diagnose (read-only enrichment)
+  hosts: all
+  gather_facts: false
+  vars:
+    mssql_user: "{{ db_user | default(lookup('env', 'OMS_DB_USER'), true) }}"
+    mssql_host: "{{ db_host | default('localhost', true) }}"
+    mssql_port: "{{ db_port | default('', true) }}"
+    mssql_server: "{{ mssql_host }}{{ (',' ~ (mssql_port | string)) if (mssql_port | string | length > 0) else '' }}"
+    mssql_auth: "{{ ('-U ' ~ mssql_user) if (mssql_user | string | length > 0) else '-E' }}"
+  environment:
+    SQLCMDPASSWORD: "{{ lookup('env', 'OMS_DB_PASS') }}"
+  tasks:
+    - name: Sessões bloqueadoras (top 10)
+      ansible.builtin.shell: >
+        sqlcmd -S "{{ mssql_server }}" {{ mssql_auth }} -b -h -1 -W -Q "SET NOCOUNT ON;
+        SELECT TOP 10 'SPID '+CAST(r.session_id AS VARCHAR)+' bloqueada por '
+        +CAST(r.blocking_session_id AS VARCHAR)+' ('+r.wait_type+', '
+        +CAST(r.wait_time/1000 AS VARCHAR)+'s)'
+        FROM sys.dm_exec_requests r WHERE r.blocking_session_id <> 0;"
+      register: blockers
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Uso do log por base (top 10)
+      ansible.builtin.shell: >
+        sqlcmd -S "{{ mssql_server }}" {{ mssql_auth }} -b -h -1 -W -Q "SET NOCOUNT ON;
+        SELECT TOP 10 DB_NAME(database_id)+' log '
+        +CAST(CAST(used_log_space_in_percent AS DECIMAL(5,1)) AS VARCHAR)+'%'
+        FROM sys.dm_db_log_space_usage ORDER BY used_log_space_in_percent DESC;"
+      register: logusage
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Page life expectancy
+      ansible.builtin.shell: >
+        sqlcmd -S "{{ mssql_server }}" {{ mssql_auth }} -b -h -1 -W -Q "SET NOCOUNT ON;
+        SELECT 'PLE '+CAST(cntr_value AS VARCHAR)+'s' FROM sys.dm_os_performance_counters
+        WHERE counter_name LIKE 'Page life expectancy%' AND object_name LIKE '%Buffer Manager%';"
+      register: ple
+      changed_when: false
+      failed_when: false
+      no_log: true
+
+    - name: Relatório consolidado (para anexar ao alerta)
+      ansible.builtin.debug:
+        msg:
+          - "== SQL Server diagnose =="
+          - "Bloqueios: {{ blockers.stdout_lines | default([]) | select | list }}"
+          - "Log: {{ logusage.stdout_lines | default([]) | select | list }}"
+          - "PLE: {{ ple.stdout_lines | default([]) | select | list }}"
