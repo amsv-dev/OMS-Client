@@ -186,6 +186,8 @@ services:
       - VAULT_APPROLE_DIR=/app/secrets/vault-approle
       - VAULT_RECOVERY_FILE=/vault/secrets/recovery-keys-FIRST-BOOT-ONLY.json
       - VAULT_AUTOUNSEAL_FILE=/vault/secrets/autounseal.bin
+      # Acesso ZT (ADR-0041/0042): diretório partilhado com o sidecar zt-tunnel (conf+intenção+status).
+      - ZT_TUNNEL_DIR=/var/lib/oms-zt
 
       # InfluxDB Local - Leitura de métricas
       - INFLUXDB_LOCAL_URL=http://influxdb-local:8086
@@ -231,6 +233,8 @@ services:
       # Audit log + first-boot instructions partilhados com o oms-vault (read-only).
       # Usado pelo VaultManagementService para preview de audit na UI "Cofre" (B2).
       - vault-logs:/vault/logs:ro
+      # Acesso ZT: volume partilhado — o agente larga conf+intenção e lê o status do sidecar.
+      - zt-wg:/var/lib/oms-zt
     networks:
       - client-network
       - oms-shared-network
@@ -239,6 +243,30 @@ services:
         limits:
           cpus: '0.5'
           memory: 256M
+
+  # ZT Tunnel sidecar (ADR-0041/0042) — sobe o túnel WireGuard on-demand que o customer-agent
+  # (não-root + no-new-privileges, S24/CIS 5.25) NÃO pode subir. Isola o privilégio NET_ADMIN aqui.
+  # Deliberadamente SEM `no-new-privileges`: este contentor precisa de NET_ADMIN para o wg-quick/nft.
+  # Profile `zt`: só arranca onde o acesso privilegiado está ativo (`docker compose --profile zt up -d`).
+  zt-tunnel:
+    image: ${CLIENT_IMAGE_REGISTRY:-ghcr.io/amsv-dev}/oms-zt-tunnel:${OMS_IMAGE_TAG:-latest}
+    container_name: client-zt-tunnel
+    restart: always
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun
+    environment:
+      - ZT_TUNNEL_DIR=/var/lib/oms-zt
+      - WG_QUICK_USERSPACE_IMPLEMENTATION=wireguard-go
+    volumes:
+      - zt-wg:/var/lib/oms-zt
+    networks:
+      - client-network
+    # ⚠️ Lab/E2E: se o asset-alvo não for alcançável a partir da bridge, usar `network_mode: host`
+    #    (o túnel sai para o gateway e o exit encaminha para o /32 do asset na LAN do cliente).
+    profiles:
+      - zt
 
   # Promtail - Logs de sistema da VM client para Central Loki (multi-tenant)
   promtail:
@@ -326,6 +354,8 @@ volumes:
   vault-file:
     driver: local
   vault-logs:
+    driver: local
+  zt-wg:
     driver: local
 
 networks:
