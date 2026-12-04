@@ -260,10 +260,12 @@ services:
       - ZT_TUNNEL_DIR=/var/lib/oms-zt
     volumes:
       - zt-wg:/var/lib/oms-zt
-    networks:
-      - client-network
-    # ⚠️ Lab/E2E: se o asset-alvo não for alcançável a partir da bridge, usar `network_mode: host`
-    #    (o túnel sai para o gateway e o exit encaminha para o /32 do asset na LAN do cliente).
+    # O sidecar é o EXIT para a LAN do cliente: usa a rede do host para encaminhar
+    # o tráfego do túnel até ao /32 do asset sem o duplo-NAT da bridge. Em bridge o
+    # ICMP passava mas o TCP de aplicação (ex. BD) não chegava ao asset. Exige o
+    # host com ip_forward=1 (o Docker já o põe) e o tunnel-controller a instalar as
+    # regras de FORWARD por par na DOCKER-USER (a FORWARD policy do Docker é DROP).
+    network_mode: host
     profiles:
       - zt
 
