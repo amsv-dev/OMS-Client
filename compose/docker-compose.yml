@@ -235,6 +235,8 @@ services:
       - vault-logs:/vault/logs:ro
       # Acesso ZT: volume partilhado — o agente larga conf+intenção e lê o status do sidecar.
       - zt-wg:/var/lib/oms-zt
+      # Ledger (ADR-0042): a cadeia local do agente (SQLite) persiste através de recreates do container.
+      - oms-ledger:/var/lib/oms-agent
     networks:
       - client-network
       - oms-shared-network
@@ -357,6 +359,8 @@ volumes:
   vault-logs:
     driver: local
   zt-wg:
+    driver: local
+  oms-ledger:
     driver: local
 
 networks:
