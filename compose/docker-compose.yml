@@ -167,6 +167,8 @@ services:
       - METRICS_TOPIC_PREFIX=${METRICS_TOPIC_PREFIX:-oms.metrics.frames}
       - METRICS_ALLOWED_MEASUREMENTS=${METRICS_ALLOWED_MEASUREMENTS:-cpu,mem,disk,diskio,system,net,processes,postgresql,postgresql_database,mysql,mysql_database,sqlserver_*,oracle,oracle_database,oms_*,win_*}
       - CENTRAL_API_URL=${CENTRAL_API_URL:-}
+      # A5 gate #1 — CA interna do api-proxy a confiar (o entrypoint instala-a). Ficheiro dentro de /certs.
+      - OMS_INTERNAL_CA_FILE=${OMS_INTERNAL_CA_FILE:-/certs/api-proxy-ca.crt}
       - CONSOLE_TOKEN=${CONSOLE_TOKEN:-}
       - CONSOLE_TOKEN_FILE=${CONSOLE_TOKEN_FILE:-/app/secrets/console-token.txt}
       - CONSOLE_TOKEN_FALLBACKS=${CONSOLE_TOKEN_FALLBACKS:-}
@@ -237,6 +239,8 @@ services:
       - zt-wg:/var/lib/oms-zt
       # Ledger (ADR-0042): a cadeia local do agente (SQLite) persiste através de recreates do container.
       - oms-ledger:/var/lib/oms-agent
+      # A5 gate #1: CA(s) interna(s) a confiar (api-proxy TLS). Diretório — se vazio, o entrypoint ignora.
+      - ./certs:/certs:ro
     networks:
       - client-network
       - oms-shared-network

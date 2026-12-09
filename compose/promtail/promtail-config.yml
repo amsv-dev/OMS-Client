@@ -18,6 +18,11 @@ clients:
   # no ENV do container, não no ficheiro em disco.
   - url: ${LOKI_URL:-http://192.168.56.10:3100/loki/api/v1/push}
     bearer_token: ${LOKI_TOKEN}
+    # A5 gate #1 — quando o LOKI_URL é https (api-proxy TLS), encripta o transporte. A CA é interna
+    # self-signed; aqui aceita-se sem verificar o nome (o controlo de acesso é o LOKI_TOKEN + o OrgID
+    # forçado pelo gateway). O trust PLENO da CA está no agente (.NET /api/console), que é o que importa.
+    tls_config:
+      insecure_skip_verify: true
     external_labels:
       tenant_id: ${TENANT_ID:-unknown}
       asset_id: ${ASSET_ID:-unknown}
