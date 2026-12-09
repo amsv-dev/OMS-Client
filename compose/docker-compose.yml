@@ -161,6 +161,10 @@ services:
       # Solace - Comunicação com cloud layer
       - SOLACE__HOST=${SOLACE__HOST:-192.168.56.30}
       - SOLACE__PORT=${SOLACE__PORT:-1883}
+      # S21 — TLS do barramento: porta 8883 (ou SOLACE__TLS=true) liga o MQTTS; default OFF (1883 plano).
+      # SOLACE__TLS_INSECURE para o milestone/lab; em produção o agente confia na CA do broker (trust do SO).
+      - SOLACE__TLS=${SOLACE__TLS:-}
+      - SOLACE__TLS_INSECURE=${SOLACE__TLS_INSECURE:-false}
       - SOLACE__VPN=${SOLACE__VPN:-default}
       - SOLACE__USERNAME=${SOLACE__USERNAME:?defina SOLACE__USERNAME no .env}
       - SOLACE__PASSWORD=${SOLACE__PASSWORD:?defina SOLACE__PASSWORD no .env}
