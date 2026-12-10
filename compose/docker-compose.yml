@@ -165,6 +165,9 @@ services:
       # SOLACE__TLS_INSECURE para o milestone/lab; em produção o agente confia na CA do broker (trust do SO).
       - SOLACE__TLS=${SOLACE__TLS:-}
       - SOLACE__TLS_INSECURE=${SOLACE__TLS_INSECURE:-false}
+      # S21 CA-trust — cert do broker a fixar (pinning por thumbprint). Com TLS_INSECURE=false, o bus
+      # passa de encriptado a verificado. O cert vai em ./certs/solace-ca.crt (já montado em /certs).
+      - SOLACE__CA_FILE=${SOLACE__CA_FILE:-}
       - SOLACE__VPN=${SOLACE__VPN:-default}
       - SOLACE__USERNAME=${SOLACE__USERNAME:?defina SOLACE__USERNAME no .env}
       - SOLACE__PASSWORD=${SOLACE__PASSWORD:?defina SOLACE__PASSWORD no .env}
