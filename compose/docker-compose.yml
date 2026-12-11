@@ -261,14 +261,14 @@ services:
   # (não-root + no-new-privileges, S24/CIS 5.25) NÃO pode subir. Isola o privilégio NET_ADMIN aqui.
   # Deliberadamente SEM `no-new-privileges`: este contentor precisa de NET_ADMIN para o wg-quick/nft.
   # Profile `zt`: só arranca onde o acesso privilegiado está ativo (`docker compose --profile zt up -d`).
+  # WireGuard em modo KERNEL (módulo do host) — NÃO precisa de /dev/net/tun (isso é só para userspace,
+  # ex. wireguard-go/boringtun). Provado no gateway CT 440, que é unprivileged e também não tem tun.
   zt-tunnel:
     image: ${CLIENT_IMAGE_REGISTRY:-ghcr.io/amsv-dev}/oms-zt-tunnel:${OMS_IMAGE_TAG:-latest}
     container_name: client-zt-tunnel
     restart: always
     cap_add:
       - NET_ADMIN
-    devices:
-      - /dev/net/tun
     environment:
       - ZT_TUNNEL_DIR=/var/lib/oms-zt
     volumes:
