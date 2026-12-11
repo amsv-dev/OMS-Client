@@ -713,7 +713,12 @@ if [[ "${OMS_SKIP_IMAGE_PULL:-}" == "1" ]]; then
   echo "[install] OMS_SKIP_IMAGE_PULL=1 — sem pull (imagens locais)."
 else
   echo "[install] A atualizar imagens do runtime (pull)..."
-  docker compose -p "${OMS_COMPOSE_PROJECT_NAME:-compose}" -f "$(basename "$COMPOSE_DIR")/docker-compose.yml" --env-file "$(host_path "$COMPOSE_DIR/.env")" pull
+  # O5 — rede de segurança: sob `set -euo pipefail`, um `pull access denied` (registo privado) ou uma
+  # imagem ainda não publicada abortava a instalação INTEIRA aqui. O pull é best-effort: se falhar,
+  # avisa e segue para o `up -d`, que arranca com as imagens em cache/locais. (OMS_SKIP_IMAGE_PULL=1
+  # salta-o de propósito.) Se faltar mesmo uma imagem, o erro surge no `up -d`, com contexto claro.
+  docker compose -p "${OMS_COMPOSE_PROJECT_NAME:-compose}" -f "$(basename "$COMPOSE_DIR")/docker-compose.yml" --env-file "$(host_path "$COMPOSE_DIR/.env")" pull \
+    || echo "[install][aviso] pull falhou (registo privado sem acesso, ou imagem em falta) — a continuar com as imagens em cache. Se o arranque falhar por imagem em falta, verifica o acesso ao registo (ou usa OMS_SKIP_IMAGE_PULL=1 com imagens locais)."
 fi
 
 echo "[install] A arrancar stack..."
