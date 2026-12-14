@@ -1,59 +1,61 @@
 ---
-# Diagnóstico (enriquecimento, READ-ONLY): recolhe o estado operacional de uma instância Oracle
-# para anexar a um alerta (tablespace alta, sessões bloqueadoras). Só SELECT em vistas dinâmicas;
-# NÃO altera nada (changed_when: false em todas as tarefas). É o lado-agente da Opção A da B1 —
-# a Central dispara isto no OracleTablespaceHigh/OracleBlockingSessions e anexa a saída ao alerta.
+# Diagnóstico (enriquecimento, READ-ONLY): estado operacional de uma instância Oracle para anexar a um
+# alerta (tablespace alta, sessões bloqueadoras, operações longas). Só SELECT em vistas de catálogo/
+# dinâmicas (o oms_monitor tem SELECT_CATALOG_ROLE); NÃO altera nada. B1 — a Central dispara nos
+# Oracle* e anexa a saída ao alerta.
+#
+# AUTENTICAÇÃO (igual ao mssql_diagnose/mysql_diagnose — por REDE, sem segredos na linha de comando):
+#   - Corre LOCAL no agente (scope=runtime; oracle_diagnose está em DbLocalClientPlaybooks) e liga por
+#     rede a db_host:db_port/service_name via python-oracledb THIN (sem Oracle Instant Client).
+#   - `db_user` vem em extra-vars (charset seguro); a password é injectada no AMBIENTE como OMS_DB_PASS.
+#     A password NUNCA aparece em extra-vars, na linha de comando (ps) nem nos logs (no_log).
+#   - Substitui o modelo antigo (SSH ao host + sqlplus / as sysdba), que exigia um host Oracle NATIVO
+#     com user `oracle` e não funcionava com Oracle em container / acesso só por rede.
 - name: Oracle diagnose (read-only enrichment)
   hosts: all
   gather_facts: false
-  become: true
-  become_user: oracle
+  environment:
+    OMS_DB_USER: "{{ db_user | default(lookup('env', 'OMS_DB_USER'), true) }}"
+    OMS_DB_PASS: "{{ lookup('env', 'OMS_DB_PASS') }}"
+    ORA_HOST: "{{ db_host | default('localhost', true) }}"
+    ORA_PORT: "{{ db_port | default('1521', true) | string }}"
+    ORA_SERVICE: "{{ service_name | default('', true) }}"
   tasks:
-    - name: Tablespaces mais cheias (top 5)
-      ansible.builtin.shell: |
-        sqlplus -s / as sysdba <<'SQL'
-        SET PAGESIZE 0 FEEDBACK OFF HEADING OFF VERIFY OFF
-        SELECT tablespace_name || ' ' || ROUND(used_percent, 1) || '%'
-        FROM dba_tablespace_usage_metrics
-        ORDER BY used_percent DESC FETCH FIRST 5 ROWS ONLY;
-        EXIT
-        SQL
-      register: tbs
+    - name: Diagnóstico Oracle (tablespaces, bloqueios, operações longas)
+      ansible.builtin.command:
+        argv:
+          - python3
+          - "-c"
+          - |
+            import os, oracledb
+            u = os.environ.get("OMS_DB_USER"); p = os.environ.get("OMS_DB_PASS")
+            h = os.environ.get("ORA_HOST"); port = int(os.environ.get("ORA_PORT") or "1521")
+            svc = os.environ.get("ORA_SERVICE") or ""
+            dsn = oracledb.makedsn(h, port, service_name=svc) if svc else "%s:%d" % (h, port)
+            con = oracledb.connect(user=u, password=p, dsn=dsn)
+            cur = con.cursor()
+            def run(q):
+                try:
+                    return [str(r[0]) for r in cur.execute(q)]
+                except Exception as e:
+                    return ["(erro: " + str(e)[:80] + ")"]
+            print("== Oracle diagnose ==")
+            print("Tablespaces: " + " · ".join(run(
+                "SELECT tablespace_name||' '||ROUND(used_percent,1)||'%' "
+                "FROM dba_tablespace_usage_metrics ORDER BY used_percent DESC FETCH FIRST 5 ROWS ONLY")))
+            print("Bloqueios: " + (" · ".join(run(
+                "SELECT 'SID '||s.sid||' ('||s.username||') bloqueada por '||s.blocking_session"
+                "||' ha '||s.seconds_in_wait||'s, evento: '||s.event FROM v$session s "
+                "WHERE s.blocking_session IS NOT NULL AND ROWNUM<=10")) or "nenhum"))
+            print("Operacoes longas: " + (" · ".join(run(
+                "SELECT opname||': '||ROUND(sofar/NULLIF(totalwork,0)*100)||'% ('"
+                "||ROUND(time_remaining/60,1)||'min rest.)' FROM v$session_longops "
+                "WHERE sofar<totalwork AND ROWNUM<=5")) or "nenhuma"))
+      register: diag
       changed_when: false
       failed_when: false
-
-    - name: Sessões bloqueadoras (top 10)
-      ansible.builtin.shell: |
-        sqlplus -s / as sysdba <<'SQL'
-        SET PAGESIZE 0 FEEDBACK OFF HEADING OFF VERIFY OFF
-        SELECT 'SID ' || s.sid || ' (' || s.username || ') bloqueada por ' || s.blocking_session
-               || ' ha ' || s.seconds_in_wait || 's, evento: ' || s.event
-        FROM v$session s
-        WHERE s.blocking_session IS NOT NULL AND ROWNUM <= 10;
-        EXIT
-        SQL
-      register: blockers
-      changed_when: false
-      failed_when: false
-
-    - name: Operações longas em curso (top 5)
-      ansible.builtin.shell: |
-        sqlplus -s / as sysdba <<'SQL'
-        SET PAGESIZE 0 FEEDBACK OFF HEADING OFF VERIFY OFF
-        SELECT opname || ': ' || ROUND(sofar / NULLIF(totalwork, 0) * 100) || '% ('
-               || ROUND(time_remaining / 60, 1) || 'min rest.)'
-        FROM v$session_longops
-        WHERE sofar < totalwork AND ROWNUM <= 5;
-        EXIT
-        SQL
-      register: longops
-      changed_when: false
-      failed_when: false
+      no_log: true
 
     - name: Relatório consolidado (para anexar ao alerta)
       ansible.builtin.debug:
-        msg:
-          - "== Oracle diagnose =="
-          - "Tablespaces: {{ tbs.stdout_lines | default([]) | select | list }}"
-          - "Bloqueios: {{ blockers.stdout_lines | default([]) | select | list | default(['nenhum'], true) }}"
-          - "Operacoes longas: {{ longops.stdout_lines | default([]) | select | list | default(['nenhuma'], true) }}"
+        msg: "{{ diag.stdout_lines | default([]) }}"
