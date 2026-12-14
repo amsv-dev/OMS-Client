@@ -370,6 +370,11 @@ _SOLACE_PASSWORD_ENV="${SOLACE_PASSWORD:-}"
 SOLACE_HOST="$(extract "solace.host")"
 SOLACE_USERNAME="$(extract "solace.username")"
 SOLACE_PASSWORD="$(extract "solace.password")"
+# S21 — porta/TLS do bus que a Central manda (8883+TLS pós-S21). Sem isto o agente ficava no 1883 e, como
+# o broker é 8883-only, não ligava. insecure-skip por agora (o CA-trust do cliente é o follow-up).
+_EXTRACTED_SOLACE_PORT="$(extract "solace.port")"; [[ -n "$_EXTRACTED_SOLACE_PORT" ]] && SOLACE_PORT="$_EXTRACTED_SOLACE_PORT"
+SOLACE_TLS="$(extract "solace.tls")"
+SOLACE_TLS_INSECURE="$(extract "solace.tlsInsecure")"
 [[ -z "$SOLACE_HOST" && -n "$_SOLACE_HOST_ENV" ]] && SOLACE_HOST="$_SOLACE_HOST_ENV"
 [[ -z "$SOLACE_USERNAME" && -n "$_SOLACE_USERNAME_ENV" ]] && SOLACE_USERNAME="$_SOLACE_USERNAME_ENV"
 [[ -z "$SOLACE_PASSWORD" && -n "$_SOLACE_PASSWORD_ENV" ]] && SOLACE_PASSWORD="$_SOLACE_PASSWORD_ENV"
@@ -711,6 +716,8 @@ LOCAL_RUNTIME_API_URL=/runtime-local
 LOKI_URL=$LOKI_URL
 SOLACE__HOST=$SOLACE_HOST
 SOLACE__PORT=$SOLACE_PORT
+SOLACE__TLS=$SOLACE_TLS
+SOLACE__TLS_INSECURE=$SOLACE_TLS_INSECURE
 SOLACE__VPN=$SOLACE_VPN
 SOLACE__USERNAME=$SOLACE_USERNAME
 SOLACE__PASSWORD=$SOLACE_PASSWORD
