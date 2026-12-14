@@ -220,6 +220,9 @@ fi
 COMPOSE_DIR="${COMPOSE_DIR:-$OMS_CLIENT_DIR/compose}"
 OMS_CLIENT_REPO="${OMS_CLIENT_REPO:-https://github.com/amsv-dev/OMS-Client.git}"
 
+# Em root (edge do cliente) não há `sudo` no mínimo; fora de root, usa-se. $SUDO funciona nos dois.
+SUDO=""; [[ "$(id -u 2>/dev/null)" != "0" ]] && command -v sudo >/dev/null 2>&1 && SUDO="sudo"
+
 # Pré-requisitos: git, curl (instalar se Debian/Ubuntu)
 if [[ -f /etc/debian_version ]]; then
   NEED_APT=
@@ -227,8 +230,8 @@ if [[ -f /etc/debian_version ]]; then
   command -v curl >/dev/null 2>&1 || NEED_APT=1
   if [[ -n "$NEED_APT" ]]; then
     echo "[install] A instalar git e curl..."
-    sudo apt-get update -y
-    sudo apt-get install -y git curl ca-certificates
+    $SUDO apt-get update -y
+    $SUDO apt-get install -y git curl ca-certificates
   fi
 fi
 command -v git >/dev/null 2>&1 || { echo "[erro] git não encontrado. Instale: sudo apt-get install git" >&2; exit 1; }
@@ -270,6 +273,26 @@ HOST_IP="$(detect_primary_ip)"
 echo "[install] A obter dados da Central (token válido)..."
 VALIDATE_URL="${API_URL}/api/console/validate"
 [[ -n "$SITE_CODE" ]] && VALIDATE_URL="${VALIDATE_URL}?siteCode=${SITE_CODE}"
+# A5 — o api-proxy da Central termina TLS com um cert INTERNO self-signed. Um cliente novo não o conhece,
+# e o curl rejeita-o. Antes de validar o token, se a Central é https e o cert ainda não é de confiança,
+# busca-se a CA do api-proxy por TOFU (<API_URL>/ca.crt, curl -k na 1.ª vez) e instala-se no trust do SO —
+# o mesmo padrão do entrypoint do agente. A partir daí os curls (e o agente) verificam a cadeia a sério.
+case "$API_URL" in
+  https://*)
+    if ! curl -fsS --max-time 8 -o /dev/null -H "X-Tenant-Token: $TOKEN" "$VALIDATE_URL" 2>/dev/null; then
+      if curl -fsSk --max-time 10 "${API_URL%/}/ca.crt" -o /tmp/oms-apiproxy-ca.crt 2>/dev/null \
+         && grep -q "BEGIN CERTIFICATE" /tmp/oms-apiproxy-ca.crt 2>/dev/null; then
+        if command -v update-ca-certificates >/dev/null 2>&1; then
+          $SUDO cp /tmp/oms-apiproxy-ca.crt /usr/local/share/ca-certificates/oms-apiproxy-ca.crt 2>/dev/null \
+            && $SUDO update-ca-certificates >/dev/null 2>&1 \
+            && echo "[install] CA interna do api-proxy instalada (TOFU de ${API_URL%/}/ca.crt)."
+        fi
+      else
+        echo "[install][aviso] não consegui obter a CA do api-proxy (${API_URL%/}/ca.crt) — a validação pode falhar por TLS." >&2
+      fi
+    fi
+    ;;
+esac
 RESPONSE="$(curl -fsS -H "X-Tenant-Token: $TOKEN" "$VALIDATE_URL")"
 
 # Extrair campos do JSON (python3 ou jq)
@@ -500,6 +523,7 @@ HTTP_CODE="$(
     -w "%{http_code}" \
     -X POST "${API_URL}/api/console/runtime/validate-bundle" \
     -H "Content-Type: application/json" \
+    -H "X-Tenant-Token: $TOKEN" \
     -d "$VALIDATE_PAYLOAD"
 )"
 
@@ -581,14 +605,14 @@ fi
 if ! command -v docker &>/dev/null; then
   echo "[install] Docker não encontrado. A instalar..."
   if [[ -f /etc/debian_version ]]; then
-    sudo apt-get update -y
-    sudo apt-get install -y ca-certificates curl gnupg
-    sudo install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release 2>/dev/null && echo $VERSION_CODENAME || echo jammy) stable" | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
-    sudo apt-get update -y
-    sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-    sudo usermod -aG docker "$USER" 2>/dev/null || true
+    $SUDO apt-get update -y
+    $SUDO apt-get install -y ca-certificates curl gnupg
+    $SUDO install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | $SUDO gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release 2>/dev/null && echo $VERSION_CODENAME || echo jammy) stable" | $SUDO tee /etc/apt/sources.list.d/docker.list >/dev/null
+    $SUDO apt-get update -y
+    $SUDO apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    $SUDO usermod -aG docker "$USER" 2>/dev/null || true
     echo "[install] Docker instalado."
     echo "[install] 1) Faça 'exit' nesta sessão SSH."
     echo "[install] 2) Volte a entrar na VM por SSH."
