@@ -47,9 +47,13 @@ services:
       - no-new-privileges:true
     restart: always
     ports:
-      # H8/S23 (2026-11-17): loopback — o InfluxDB do cliente é consumido localmente (telegraf/
-      # agente no mesmo host); não tem de estar em 0.0.0.0. Alinha a fonte com o lab.
-      - "127.0.0.1:${CLIENT_INFLUXDB_HTTP_PORT:-8087}:8086"
+      # H8/S23 (2026-11-17): loopback POR OMISSÃO — basta quando o telegraf/agente correm no mesmo
+      # host (recolha local). MAS em observabilidade distributed-logical-hosts os hosts remotos
+      # escrevem no LOGICAL_HOST_INFLUX_URL (IP LAN do runtime), logo a InfluxDB tem de estar ligada
+      # a essa interface, não a loopback — senão o telegraf remoto apanha connection-refused e nenhuma
+      # métrica de host lógico chega. O instalador define CLIENT_INFLUXDB_BIND_ADDR com esse IP no modo
+      # distribuído; fica 127.0.0.1 quando não definido (preserva o hardening no modo local).
+      - "${CLIENT_INFLUXDB_BIND_ADDR:-127.0.0.1}:${CLIENT_INFLUXDB_HTTP_PORT:-8087}:8086"
     environment:
       - DOCKER_INFLUXDB_INIT_MODE=setup
       - DOCKER_INFLUXDB_INIT_USERNAME=admin

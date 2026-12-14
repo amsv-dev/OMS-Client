@@ -407,6 +407,15 @@ if [[ -z "$LOGICAL_HOST_INFLUX_URL" ]]; then
   LOGICAL_HOST_INFLUX_URL="http://${RUNTIME_LAN_IP}:${CLIENT_INFLUXDB_HTTP_PORT:-8087}"
 fi
 echo "[install] LOGICAL_HOST_INFLUX_URL=${LOGICAL_HOST_INFLUX_URL}"
+# A InfluxDB local tem de aceitar escritas dos hosts lógicos REMOTOS, na mesma interface que o
+# LOGICAL_HOST_INFLUX_URL anuncia. Em loopback (default do compose) o telegraf remoto apanha
+# connection-refused e as métricas de host lógico nunca chegam. Derivar o bind do host do URL.
+CLIENT_INFLUXDB_BIND_ADDR="${LOGICAL_HOST_INFLUX_URL#http://}"
+CLIENT_INFLUXDB_BIND_ADDR="${CLIENT_INFLUXDB_BIND_ADDR#https://}"
+CLIENT_INFLUXDB_BIND_ADDR="${CLIENT_INFLUXDB_BIND_ADDR%%:*}"
+CLIENT_INFLUXDB_BIND_ADDR="${CLIENT_INFLUXDB_BIND_ADDR%%/*}"
+[[ -z "$CLIENT_INFLUXDB_BIND_ADDR" ]] && CLIENT_INFLUXDB_BIND_ADDR="0.0.0.0"
+echo "[install] CLIENT_INFLUXDB_BIND_ADDR=${CLIENT_INFLUXDB_BIND_ADDR} (InfluxDB local acessível aos hosts lógicos)"
 echo "[install] Telegraf em cada host lógico: credenciais SSH (PEM) via Oramix Console (Cofre), não no .env." >&2
 
 if [[ -z "$TENANT_ID" ]] || [[ -z "$ASSET_ID" ]]; then
@@ -710,6 +719,7 @@ CONSOLE_TOKEN_FALLBACKS=
 LOGICAL_ASSET_SYNC_INTERVAL_SECONDS=60
 LOGICAL_COLLECTOR_CONF_DIR=/app/telegraf-dynamic
 LOGICAL_HOST_INFLUX_URL=$LOGICAL_HOST_INFLUX_URL
+CLIENT_INFLUXDB_BIND_ADDR=$CLIENT_INFLUXDB_BIND_ADDR
 LOGICAL_HOST_CONFIG_DIR=$LOGICAL_HOST_CONFIG_DIR
 LOCAL_RUNTIME_API_PORT=5808
 LOCAL_RUNTIME_API_URL=/runtime-local
