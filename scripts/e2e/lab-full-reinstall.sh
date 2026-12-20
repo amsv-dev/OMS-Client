@@ -36,10 +36,14 @@ printf 'RESET\n' | ssh oms-client "bash -s" <<'REMOTE'
 set -euo pipefail
 OMS_DIR="$HOME/oms-client"
 if [[ -f "$OMS_DIR/compose/docker-compose.yml" ]]; then
-  cd "$OMS_DIR" && docker compose -f compose/docker-compose.yml --env-file compose/.env down --remove-orphans -v 2>/dev/null || true
+  cd "$OMS_DIR" && docker compose -f compose/docker-compose.yml --env-file compose/.env down --remove-orphans 2>/dev/null || true
 fi
 docker ps -a --format '{{.Names}}' | grep -E '^(client-|oms-vault)' | xargs -r docker rm -f 2>/dev/null || true
-docker volume ls -q | grep -E '^compose_' | xargs -r docker volume rm -f 2>/dev/null || true
+# Preserva a identidade WireGuard do agente (compose_zt-wg / oms-agent.key): e a "host key"
+# ZT deste cliente (ADR-0041). Se for apagada, o agente gera chave nova e o peer ESTATICO do
+# gateway fica dessincronizado -> handshake falha e o acesso ZT parte ate o gateway ser
+# re-registado a mao. Um reinstall mantem a identidade; so o nuke (lab-client-nuke.sh) a apaga.
+docker volume ls -q | grep -E '^compose_' | grep -vx 'compose_zt-wg' | xargs -r docker volume rm -f 2>/dev/null || true
 rm -rf "$OMS_DIR"
 REMOTE
 
