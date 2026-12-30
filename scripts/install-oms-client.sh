@@ -223,6 +223,15 @@ OMS_CLIENT_REPO="${OMS_CLIENT_REPO:-https://github.com/amsv-dev/OMS-Client.git}"
 # Em root (edge do cliente) não há `sudo` no mínimo; fora de root, usa-se. $SUDO funciona nos dois.
 SUDO=""; [[ "$(id -u 2>/dev/null)" != "0" ]] && command -v sudo >/dev/null 2>&1 && SUDO="sudo"
 
+# apt-get resiliente ao lock do dpkg/apt. Num host acabado de provisionar, o unattended-upgrades
+# e os timers apt-daily seguram o lock no 1.º boot; um `apt-get` sem espera aborta logo com
+# "Could not get lock /var/lib/dpkg/lock-frontend" e a instalação falha de forma intermitente.
+# DPKG::Lock::Timeout faz o apt-get ESPERAR (até 300s) que o lock liberte, em vez de abortar
+# (apt moderno: Debian 11+/Ubuntu 20.04+; em versões sem suporte a opção é simplesmente ignorada).
+oms_apt_get() {
+  $SUDO apt-get -o DPKG::Lock::Timeout=300 "$@"
+}
+
 # Pré-requisitos: git, curl (instalar se Debian/Ubuntu)
 if [[ -f /etc/debian_version ]]; then
   NEED_APT=
@@ -230,8 +239,8 @@ if [[ -f /etc/debian_version ]]; then
   command -v curl >/dev/null 2>&1 || NEED_APT=1
   if [[ -n "$NEED_APT" ]]; then
     echo "[install] A instalar git e curl..."
-    $SUDO apt-get update -y
-    $SUDO apt-get install -y git curl ca-certificates
+    oms_apt_get update -y
+    oms_apt_get install -y git curl ca-certificates
   fi
 fi
 command -v git >/dev/null 2>&1 || { echo "[erro] git não encontrado. Instale: sudo apt-get install git" >&2; exit 1; }
@@ -619,13 +628,13 @@ fi
 if ! command -v docker &>/dev/null; then
   echo "[install] Docker não encontrado. A instalar..."
   if [[ -f /etc/debian_version ]]; then
-    $SUDO apt-get update -y
-    $SUDO apt-get install -y ca-certificates curl gnupg
+    oms_apt_get update -y
+    oms_apt_get install -y ca-certificates curl gnupg
     $SUDO install -m 0755 -d /etc/apt/keyrings
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg | $SUDO gpg --dearmor -o /etc/apt/keyrings/docker.gpg
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(. /etc/os-release 2>/dev/null && echo $VERSION_CODENAME || echo jammy) stable" | $SUDO tee /etc/apt/sources.list.d/docker.list >/dev/null
-    $SUDO apt-get update -y
-    $SUDO apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+    oms_apt_get update -y
+    oms_apt_get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
     $SUDO usermod -aG docker "$USER" 2>/dev/null || true
     echo "[install] Docker instalado."
     echo "[install] 1) Faça 'exit' nesta sessão SSH."
