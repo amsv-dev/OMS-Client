@@ -194,6 +194,13 @@ services:
       - LOGICAL_COLLECTOR_CONF_DIR=${LOGICAL_COLLECTOR_CONF_DIR:-/app/telegraf-dynamic}
       - OMS_COMPOSE_PROJECT_DIR=${OMS_COMPOSE_HOST_PROJECT_DIR:-/app/oms-compose-workdir}
       - OMS_COMPOSE_PROJECT_NAME=${OMS_COMPOSE_PROJECT_NAME:-compose}
+      # Caminho IN-CONTAINER (mount fixo abaixo) para o IO de ficheiros do PRÓPRIO agente
+      # (ex.: AppRole do telegraf em secrets/). NÃO usar o OMS_COMPOSE_HOST_PROJECT_DIR aqui:
+      # esse é o caminho do HOST (p.ex. /root/oms-client/compose) e, via env_file:.env, entra
+      # no contentor; se o agente (uid 10001) o usasse, não atravessaria o /root (0700) e o
+      # bootstrap do Vault falharia em silêncio. O mount fixo /app/oms-compose-workdir é
+      # atravessável e o entrypoint faz-lhe chown.
+      - OMS_COMPOSE_WORKDIR=/app/oms-compose-workdir
       # Vault (arquitectura definitiva — Vault-only)
       - VAULT_ADDR=${VAULT_ADDR:-http://oms-vault:8200}
       - VAULT_APPROLE_DIR=/app/secrets/vault-approle
